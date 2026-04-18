@@ -1,35 +1,18 @@
-import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { formatCurrency } from '@/lib/utils'
-import { Users, CreditCard, AlertCircle, CheckCircle } from 'lucide-react'
+import { Users, CreditCard, AlertCircle, CheckCircle, ShieldAlert, Wrench } from 'lucide-react'
+import { getActiveMembership } from '@/lib/membership'
+import { createClient } from '@/lib/supabase/server'
 
 export default async function DashboardPage() {
+  const membership = await getActiveMembership()
+  if (!membership) redirect('/onboarding')
+
+  const { communityId, community } = membership
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/login')
-
-  // Load the user's community membership
-  const { data: membership } = await supabase
-    .from('memberships')
-    .select('community_id, role, communities(id, name, unit_count)')
-    .eq('user_id', user.id)
-    .eq('status', 'active')
-    .single()
-
-  if (!membership) {
-    return (
-      <div className="p-8">
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">Welcome to HOA Lite</h1>
-        <p className="text-gray-600">You haven&apos;t been added to a community yet. Ask your board administrator to invite you.</p>
-      </div>
-    )
-  }
-
-  const communityId = membership.community_id
-  const community = membership.communities as { id: string; name: string; unit_count: number }
 
   // Parallel data fetches
-  const [invoicesRes, residentsRes, announcementsRes] = await Promise.all([
+  const [invoicesRes, residentsRes, announcementsRes, maintenanceRes, violationsRes] = await Promise.all([
     supabase
       .from('invoices')
       .select('status, amount, late_fee')
@@ -45,11 +28,23 @@ export default async function DashboardPage() {
       .eq('community_id', communityId)
       .order('published_at', { ascending: false })
       .limit(5),
+    supabase
+      .from('maintenance_requests')
+      .select('status')
+      .eq('community_id', communityId)
+      .not('status', 'in', '("resolved","closed")'),
+    supabase
+      .from('violations')
+      .select('status')
+      .eq('community_id', communityId)
+      .not('status', 'in', '("resolved")'),
   ])
 
   const invoices = invoicesRes.data ?? []
   const totalResidents = residentsRes.data?.length ?? 0
   const announcements = announcementsRes.data ?? []
+  const openMaintenanceCount = maintenanceRes.data?.length ?? 0
+  const openViolationsCount = violationsRes.data?.length ?? 0
 
   const totalCollected = invoices
     .filter((i) => i.status === 'paid')
@@ -61,30 +56,12 @@ export default async function DashboardPage() {
   const paidCount = invoices.filter((i) => i.status === 'paid').length
 
   const stats = [
-    {
-      label: 'Total Residents',
-      value: totalResidents,
-      icon: Users,
-      color: 'text-blue-600 bg-blue-50',
-    },
-    {
-      label: 'Dues Collected',
-      value: formatCurrency(totalCollected),
-      icon: CheckCircle,
-      color: 'text-green-600 bg-green-50',
-    },
-    {
-      label: 'Outstanding Balance',
-      value: formatCurrency(totalOutstanding),
-      icon: CreditCard,
-      color: 'text-yellow-600 bg-yellow-50',
-    },
-    {
-      label: 'Overdue Invoices',
-      value: overdueCount,
-      icon: AlertCircle,
-      color: 'text-red-600 bg-red-50',
-    },
+    { label: 'Total Residents', value: totalResidents, icon: Users, color: 'text-blue-600 bg-blue-50', href: '/dashboard/residents' },
+    { label: 'Dues Collected', value: formatCurrency(totalCollected), icon: CheckCircle, color: 'text-green-600 bg-green-50', href: '/dashboard/dues' },
+    { label: 'Outstanding Balance', value: formatCurrency(totalOutstanding), icon: CreditCard, color: 'text-yellow-600 bg-yellow-50', href: '/dashboard/dues' },
+    { label: 'Overdue Invoices', value: overdueCount, icon: AlertCircle, color: 'text-red-600 bg-red-50', href: '/dashboard/dues' },
+    { label: 'Open Maintenance', value: openMaintenanceCount, icon: Wrench, color: 'text-orange-600 bg-orange-50', href: '/dashboard/maintenance' },
+    { label: 'Open Violations', value: openViolationsCount, icon: ShieldAlert, color: 'text-purple-600 bg-purple-50', href: '/dashboard/violations' },
   ]
 
   return (
@@ -97,17 +74,17 @@ export default async function DashboardPage() {
       </div>
 
       {/* Stats grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {stats.map(({ label, value, icon: Icon, color }) => (
-          <div key={label} className="bg-white rounded-xl border border-gray-200 p-5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
+        {stats.map(({ label, value, icon: Icon, color, href }) => (
+          <a key={label} href={href} className="bg-white rounded-xl border border-gray-200 p-5 hover:border-indigo-300 hover:shadow-sm transition-all">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-medium text-gray-500">{label}</span>
-              <span className={`p-2 rounded-lg ${color}`}>
-                <Icon className="w-4 h-4" />
+              <span className="text-xs font-medium text-gray-500">{label}</span>
+              <span className={`p-1.5 rounded-lg ${color}`}>
+                <Icon className="w-3.5 h-3.5" />
               </span>
             </div>
-            <p className="text-2xl font-bold text-gray-900">{value}</p>
-          </div>
+            <p className="text-xl font-bold text-gray-900">{value}</p>
+          </a>
         ))}
       </div>
 

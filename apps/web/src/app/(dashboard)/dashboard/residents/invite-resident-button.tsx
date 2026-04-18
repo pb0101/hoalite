@@ -1,17 +1,17 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useActionState, useEffect, useState } from 'react'
 import { UserPlus } from 'lucide-react'
 import { inviteResident } from './actions'
 import { createClient } from '@/lib/supabase/client'
 
 type Unit = { id: string; unit_number: string }
+type State = { error?: string; success?: string } | null
 
 export function InviteResidentButton({ communityId }: { communityId: string }) {
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
   const [units, setUnits] = useState<Unit[]>([])
+  const [state, formAction, pending] = useActionState<State, FormData>(inviteResident, null)
 
   useEffect(() => {
     if (!open) return
@@ -24,18 +24,12 @@ export function InviteResidentButton({ communityId }: { communityId: string }) {
       .then(({ data }) => setUnits(data ?? []))
   }, [open, communityId])
 
-  async function handleSubmit(formData: FormData) {
-    setLoading(true)
-    setMessage(null)
-    const result = await inviteResident(formData)
-    setLoading(false)
-    if (result?.error) {
-      setMessage({ type: 'error', text: result.error })
-    } else if (result?.success) {
-      setMessage({ type: 'success', text: result.success as string })
-      setTimeout(() => { setOpen(false); setMessage(null) }, 2000)
+  useEffect(() => {
+    if (state?.success) {
+      const t = setTimeout(() => setOpen(false), 2000)
+      return () => clearTimeout(t)
     }
-  }
+  }, [state])
 
   return (
     <>
@@ -48,11 +42,17 @@ export function InviteResidentButton({ communityId }: { communityId: string }) {
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setOpen(false)}>
-          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm mx-4" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm mx-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-base font-semibold text-gray-900 mb-5">Invite Resident</h3>
 
-            <form action={handleSubmit} className="space-y-4">
+            <form action={formAction} className="space-y-4">
               <input type="hidden" name="community_id" value={communityId} />
 
               <div>
@@ -103,10 +103,11 @@ export function InviteResidentButton({ communityId }: { communityId: string }) {
                 </select>
               </div>
 
-              {message && (
-                <p className={`text-sm ${message.type === 'error' ? 'text-red-600' : 'text-green-600'}`}>
-                  {message.text}
-                </p>
+              {state?.error && (
+                <p className="text-sm text-red-600">{state.error}</p>
+              )}
+              {state?.success && (
+                <p className="text-sm text-green-600">{state.success}</p>
               )}
 
               <div className="flex gap-3">
@@ -119,10 +120,10 @@ export function InviteResidentButton({ communityId }: { communityId: string }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={pending}
                   className="flex-1 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors"
                 >
-                  {loading ? 'Sending…' : 'Send invite'}
+                  {pending ? 'Sending…' : 'Send invite'}
                 </button>
               </div>
             </form>

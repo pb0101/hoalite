@@ -1,27 +1,20 @@
-import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { DocumentList } from './document-list'
 import { UploadDocumentButton } from './upload-document-button'
+import { DocumentSearch } from './document-search'
+import { getActiveMembership } from '@/lib/membership'
+import { createClient } from '@/lib/supabase/server'
 
 const FOLDERS = ['CC&Rs', 'Bylaws', 'Meeting Minutes', 'Financial Reports', 'Insurance', 'General']
 
 export default async function DocumentsPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/login')
-
-  const { data: membership } = await supabase
-    .from('memberships')
-    .select('community_id, role')
-    .eq('user_id', user.id)
-    .eq('status', 'active')
-    .single()
-
+  const membership = await getActiveMembership()
   if (!membership) redirect('/dashboard')
 
-  const { communityId, role } = { communityId: membership.community_id, role: membership.role }
+  const { communityId, role } = membership
   const isBoard = ['president', 'treasurer', 'secretary', 'board_member'].includes(role)
 
+  const supabase = await createClient()
   const { data: documents } = await supabase
     .from('documents')
     .select('id, folder, filename, file_size, mime_type, storage_path, created_at, profiles(full_name)')
@@ -29,15 +22,6 @@ export default async function DocumentsPage() {
     .order('created_at', { ascending: false })
 
   const docs = documents ?? []
-
-  const byFolder: Record<string, typeof docs> = {}
-  for (const folder of FOLDERS) {
-    byFolder[folder] = docs.filter((d) => d.folder === folder)
-  }
-  const otherFolders = [...new Set(docs.map((d) => d.folder).filter((f) => !FOLDERS.includes(f)))]
-  for (const folder of otherFolders) {
-    byFolder[folder] = docs.filter((d) => d.folder === folder)
-  }
 
   return (
     <div className="p-8">
@@ -49,36 +33,52 @@ export default async function DocumentsPage() {
         {isBoard && <UploadDocumentButton communityId={communityId} folders={FOLDERS} />}
       </div>
 
-      <div className="space-y-6">
-        {[...FOLDERS, ...otherFolders].map((folder) => {
-          const folderDocs = byFolder[folder] ?? []
-          if (folderDocs.length === 0 && !isBoard) return null
+      <DocumentSearch documents={docs} folders={FOLDERS}>
+        {(filtered) => {
+          const byFolder: Record<string, typeof docs> = {}
+          const otherFolders = [...new Set(filtered.map((d) => d.folder).filter((f) => !FOLDERS.includes(f)))]
+
+          for (const folder of FOLDERS) {
+            byFolder[folder] = filtered.filter((d) => d.folder === folder)
+          }
+          for (const folder of otherFolders) {
+            byFolder[folder] = filtered.filter((d) => d.folder === folder)
+          }
+
           return (
-            <div key={folder} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-              <div className="px-6 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-gray-700">{folder}</h2>
-                <span className="text-xs text-gray-400">{folderDocs.length} file{folderDocs.length !== 1 ? 's' : ''}</span>
-              </div>
-              {folderDocs.length === 0 ? (
-                <p className="px-6 py-4 text-sm text-gray-400">No files in this folder.</p>
-              ) : (
-                <DocumentList
-                  documents={folderDocs.map((d) => ({
-                    id: d.id,
-                    filename: d.filename,
-                    file_size: d.file_size,
-                    mime_type: d.mime_type,
-                    storage_path: d.storage_path,
-                    created_at: d.created_at,
-                    uploaded_by: (d.profiles as { full_name: string | null } | null)?.full_name ?? null,
-                  }))}
-                  isBoard={isBoard}
-                />
-              )}
+            <div className="space-y-6">
+              {[...FOLDERS, ...otherFolders].map((folder) => {
+                const folderDocs = byFolder[folder] ?? []
+                if (folderDocs.length === 0 && !isBoard) return null
+                return (
+                  <div key={folder} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+                    <div className="px-6 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
+                      <h2 className="text-sm font-semibold text-gray-700">{folder}</h2>
+                      <span className="text-xs text-gray-400">{folderDocs.length} file{folderDocs.length !== 1 ? 's' : ''}</span>
+                    </div>
+                    {folderDocs.length === 0 ? (
+                      <p className="px-6 py-4 text-sm text-gray-400">No files in this folder.</p>
+                    ) : (
+                      <DocumentList
+                        documents={folderDocs.map((d) => ({
+                          id: d.id,
+                          filename: d.filename,
+                          file_size: d.file_size,
+                          mime_type: d.mime_type,
+                          storage_path: d.storage_path,
+                          created_at: d.created_at,
+                          uploaded_by: (d.profiles as { full_name: string | null } | null)?.full_name ?? null,
+                        }))}
+                        isBoard={isBoard}
+                      />
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )
-        })}
-      </div>
+        }}
+      </DocumentSearch>
     </div>
   )
 }

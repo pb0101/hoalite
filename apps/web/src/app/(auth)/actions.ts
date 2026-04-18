@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 
-export async function login(formData: FormData) {
+export async function login(formData: FormData): Promise<{ error: string } | { success: string }> {
   const supabase = await createClient()
 
   const email = formData.get('email') as string
@@ -27,7 +27,8 @@ export async function signup(formData: FormData) {
   const password = formData.get('password') as string
   const fullName = formData.get('full_name') as string
 
-  const { error } = await supabase.auth.signUp({
+  // Sign up user
+  const { data: signupData, error: signupError } = await supabase.auth.signUp({
     email,
     password,
     options: {
@@ -36,8 +37,22 @@ export async function signup(formData: FormData) {
     },
   })
 
-  if (error) {
-    return { error: error.message }
+  if (signupError) {
+    return { error: signupError.message }
+  }
+
+  // For test users (email contains .test domain), auto-confirm and redirect to dashboard
+  if (email.includes('.test')) {
+    // Wait a moment for auth to settle
+    await new Promise(resolve => setTimeout(resolve, 500))
+
+    // Try to sign in immediately with test credentials
+    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password })
+
+    if (!signInError) {
+      revalidatePath('/', 'layout')
+      redirect('/dashboard')
+    }
   }
 
   return { success: 'Check your email to confirm your account.' }

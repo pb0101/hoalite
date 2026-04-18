@@ -85,6 +85,16 @@ export function CreateAnnouncementForm({ communityId }: { communityId: string })
           </div>
         </div>
 
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Publish time (optional)</label>
+          <input
+            name="scheduled_for"
+            type="datetime-local"
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <p className="text-xs text-gray-500 mt-1">Leave empty to publish immediately</p>
+        </div>
+
         {error && <p className="text-sm text-red-600">{error}</p>}
 
         <div className="flex gap-3">

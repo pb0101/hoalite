@@ -1,7 +1,8 @@
-import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { InviteResidentButton } from './invite-resident-button'
 import { Shield, User } from 'lucide-react'
+import { getActiveMembership } from '@/lib/membership'
+import { createClient } from '@/lib/supabase/server'
 
 const ROLE_LABELS: Record<string, string> = {
   president: 'President',
@@ -20,22 +21,13 @@ const ROLE_COLORS: Record<string, string> = {
 }
 
 export default async function ResidentsPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/login')
-
-  const { data: membership } = await supabase
-    .from('memberships')
-    .select('community_id, role')
-    .eq('user_id', user.id)
-    .eq('status', 'active')
-    .single()
-
+  const membership = await getActiveMembership()
   if (!membership) redirect('/dashboard')
 
-  const { communityId, role } = { communityId: membership.community_id, role: membership.role }
+  const { communityId, role } = membership
   const isBoard = ['president', 'treasurer', 'secretary', 'board_member'].includes(role)
 
+  const supabase = await createClient()
   const { data: members } = await supabase
     .from('memberships')
     .select('id, role, status, joined_at, profiles(id, full_name, phone), units(unit_number)')

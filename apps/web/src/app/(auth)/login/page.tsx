@@ -20,8 +20,8 @@ export default function LoginPage() {
 
     setLoading(false)
 
-    if (result?.error) setMessage({ type: 'error', text: result.error })
-    if (result?.success) setMessage({ type: 'success', text: result.success })
+    if (result && 'error' in result) setMessage({ type: 'error', text: result.error })
+    else if (result && 'success' in result) setMessage({ type: 'success', text: result.success })
   }
 
   return (
